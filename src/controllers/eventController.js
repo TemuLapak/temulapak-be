@@ -1,4 +1,6 @@
-import { EventModel } from '../models/eventModel.js';
+import crypto from 'node:crypto';
+import { supabase } from '../config/supabase.js';
+import { EventModel } from '../models/eventModel.js'
 import { EVENT_THEMES } from '../utils/enum.js';
 import { createHttpError } from '../utils/httpError.js';
 import { sendSuccess } from '../utils/responHelper.js';
@@ -145,6 +147,73 @@ export const EventController = {
         statusCode: 201,
         message: 'Event berhasil dibuat',
         data: created
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async uploadBanner(req, res, next) {
+    try {
+      const profileId = resolveAuthenticatedUserId(req);
+      if (!profileId) {
+        throw createHttpError(401, 'User tidak terautentikasi');
+      }
+
+      const { file_name, mime_type, file_base64 } = req.body || {};
+      if (!file_base64 || !mime_type) {
+        throw createHttpError(400, 'File banner wajib disertakan');
+      }
+
+      const allowedMimeTypes = [
+        'image/png',
+        'image/jpeg',
+        'image/jpg',
+        'image/webp'
+      ];
+      if (!allowedMimeTypes.includes(mime_type)) {
+        throw createHttpError(400, 'Format gambar harus PNG, JPG, atau WEBP');
+      }
+
+      const fileBuffer = Buffer.from(file_base64, 'base64');
+      const maxBytes = 5 * 1024 * 1024;
+      if (fileBuffer.length > maxBytes) {
+        throw createHttpError(400, 'Ukuran banner maksimal 5 MB');
+      }
+
+      const extMap = {
+        'image/png': 'png',
+        'image/jpeg': 'jpg',
+        'image/jpg': 'jpg',
+        'image/webp': 'webp'
+      };
+      const ext = extMap[mime_type] || 'jpg';
+      const safeOriginal = String(file_name || 'banner')
+        .replace(/[^a-zA-Z0-9_-]/g, '')
+        .slice(0, 30);
+      const storagePath = `${profileId}/${Date.now()}-${crypto.randomUUID()}-${safeOriginal || 'banner'}.${ext}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from('event-image')
+        .upload(storagePath, fileBuffer, {
+          contentType: mime_type,
+          upsert: false
+        });
+
+      if (uploadError) {
+        throw createHttpError(500, `Gagal mengunggah banner: ${uploadError.message}`);
+      }
+
+      const { data: publicUrlData } = supabase.storage
+        .from('event-image')
+        .getPublicUrl(storagePath);
+
+      return sendSuccess(res, {
+        statusCode: 201,
+        message: 'Banner event berhasil diunggah',
+        data: {
+          banner_url: publicUrlData.publicUrl
+        }
       });
     } catch (err) {
       next(err);

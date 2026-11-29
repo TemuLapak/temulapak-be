@@ -71,6 +71,13 @@ router.get(
   EventController.myEvents
 );
 
+router.post(
+  '/upload-banner',
+  authMiddleware,
+  roleMiddleware(ROLES.EO, ROLES.ADMIN),
+  EventController.uploadBanner
+);
+
 /**
  * @swagger
  * /events/{id}:
