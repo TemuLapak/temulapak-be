@@ -3,6 +3,10 @@ import { EVENT_THEMES } from '../utils/enum.js';
 import { createHttpError } from '../utils/httpError.js';
 import { sendSuccess } from '../utils/responHelper.js';
 
+function resolveAuthenticatedUserId(req) {
+  return req.user?.id || req.user?.sub || null;
+}
+
 export const EventController = {
   async index(req, res, next) {
     try {
@@ -38,9 +42,9 @@ export const EventController = {
 
   async myEvents(req, res, next) {
     try {
-      const profileId = req.user?.id || req.body.profile_id;
+      const profileId = resolveAuthenticatedUserId(req);
       if (!profileId) {
-        throw createHttpError(400, 'profile_id wajib disertakan');
+        throw createHttpError(401, 'User tidak terautentikasi');
       }
 
       const events = await EventModel.findByProfileId(profileId);
@@ -55,7 +59,17 @@ export const EventController = {
 
   async store(req, res, next) {
     try {
-      const profileId = req.user?.id || req.body.profile_id;
+      const authUserId = resolveAuthenticatedUserId(req);
+      if (!authUserId) {
+        throw createHttpError(401, 'User tidak terautentikasi');
+      }
+
+      const body = req.body || {};
+      const profileId =
+        req.user?.role === 'admin' && body.profile_id
+          ? body.profile_id
+          : authUserId;
+
       const {
         event_name,
         description,
@@ -70,7 +84,7 @@ export const EventController = {
         booth_price,
         booth_quota,
         banner
-      } = req.body;
+      } = body;
 
       if (
         !profileId ||
@@ -104,7 +118,10 @@ export const EventController = {
         Number.isNaN(parsedPrice) ||
         parsedPrice < 0
       ) {
-        throw createHttpError(400, 'booth_quota dan booth_price harus berupa angka yang valid');
+        throw createHttpError(
+          400,
+          'booth_quota dan booth_price harus berupa angka yang valid'
+        );
       }
 
       const created = await EventModel.create({
@@ -142,7 +159,9 @@ export const EventController = {
         throw createHttpError(404, 'Event tidak ditemukan');
       }
 
-      if (req.body.theme !== undefined && !EVENT_THEMES.includes(req.body.theme)) {
+      const body = req.body || {};
+
+      if (body.theme !== undefined && !EVENT_THEMES.includes(body.theme)) {
         throw createHttpError(
           400,
           `Tema event tidak valid (${EVENT_THEMES.join(', ')})`
@@ -167,15 +186,15 @@ export const EventController = {
 
       const payload = {};
       for (const field of allowedFields) {
-        if (req.body[field] !== undefined) {
+        if (body[field] !== undefined) {
           if (field === 'booth_quota' || field === 'booth_price') {
-            const num = Number(req.body[field]);
+            const num = Number(body[field]);
             if (Number.isNaN(num) || num < 0) {
               throw createHttpError(400, `${field} harus berupa angka yang valid`);
             }
             payload[field] = num;
           } else {
-            payload[field] = req.body[field];
+            payload[field] = body[field];
           }
         }
       }

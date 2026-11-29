@@ -1,32 +1,34 @@
 import { supabase } from '../config/supabase.js';
 
+const EVENT_SELECT_FIELDS = `
+  id,
+  profile_id,
+  event_name,
+  description,
+  theme,
+  location,
+  city,
+  province,
+  start_date,
+  end_date,
+  registration_start,
+  registration_end,
+  booth_price,
+  booth_quota,
+  banner,
+  organizer:profiles!event_profile_id_fkey (
+    id,
+    name,
+    phone,
+    role
+  )
+`;
+
 export const EventModel = {
   async findAll({ city, province, theme } = {}) {
     let query = supabase
       .from('event')
-      .select(`
-        id,
-        profile_id,
-        event_name,
-        description,
-        theme,
-        location,
-        city,
-        province,
-        start_date,
-        end_date,
-        registration_start,
-        registration_end,
-        booth_price,
-        booth_quota,
-        banner,
-        organizer:profiles!event_profile_id_fkey (
-          id,
-          name,
-          phone,
-          role
-        )
-      `)
+      .select(EVENT_SELECT_FIELDS)
       .order('start_date', { ascending: true });
 
     if (city) query = query.eq('city', city);
@@ -35,35 +37,13 @@ export const EventModel = {
 
     const { data, error } = await query;
     if (error) throw error;
-    return data;
+    return data ?? [];
   },
 
   async findById(id) {
     const { data, error } = await supabase
       .from('event')
-      .select(`
-        id,
-        profile_id,
-        event_name,
-        description,
-        theme,
-        location,
-        city,
-        province,
-        start_date,
-        end_date,
-        registration_start,
-        registration_end,
-        booth_price,
-        booth_quota,
-        banner,
-        organizer:profiles!event_profile_id_fkey (
-          id,
-          name,
-          phone,
-          role
-        )
-      `)
+      .select(EVENT_SELECT_FIELDS)
       .eq('id', id)
       .single();
 
@@ -72,38 +52,23 @@ export const EventModel = {
   },
 
   async findByProfileId(profileId) {
+    if (!profileId) return [];
+
     const { data, error } = await supabase
       .from('event')
-      .select(`
-        id,
-        profile_id,
-        event_name,
-        description,
-        theme,
-        location,
-        city,
-        province,
-        start_date,
-        end_date,
-        registration_start,
-        registration_end,
-        booth_price,
-        booth_quota,
-        banner
-      `)
+      .select(EVENT_SELECT_FIELDS)
       .eq('profile_id', profileId)
       .order('start_date', { ascending: false });
 
     if (error) throw error;
-    return data;
+    return data ?? [];
   },
 
   async create(payload) {
-    // payload: { profile_id, event_name, description, theme, location, city, province, start_date, end_date, registration_start, registration_end, booth_price, booth_quota, banner }
     const { data, error } = await supabase
       .from('event')
       .insert([payload])
-      .select()
+      .select(EVENT_SELECT_FIELDS)
       .single();
 
     if (error) throw error;
@@ -115,7 +80,7 @@ export const EventModel = {
       .from('event')
       .update(payload)
       .eq('id', id)
-      .select()
+      .select(EVENT_SELECT_FIELDS)
       .single();
 
     if (error) throw error;
