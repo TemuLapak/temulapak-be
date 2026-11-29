@@ -1,62 +1,85 @@
+import { EventModel } from '../models/eventModel.js';
+import { MsmeModel } from '../models/msmeModel.js';
+import { getRecommendations } from '../services/mlService.js';
+import { createHttpError } from '../utils/httpError.js';
+import { sendSuccess } from '../utils/responHelper.js';
 
-import { getRecommendations } from "../services/mlService.js";
-import Umkm from "../models/Umkm.js";
-import Event from "../models/Event.js";
+function resolveAuthenticatedUserId(req) {
+  return req.user?.id || req.user?.sub || null;
+}
 
-export const recommendEvents = async (req, res) => {
-  try {
+export const RecommendationController = {
+  async index(req, res, next) {
+    try {
+      const profileId = resolveAuthenticatedUserId(req);
+      if (!profileId) {
+        throw createHttpError(401, 'User tidak terautentikasi');
+      }
 
-    const [umkmData, eventData] = await Promise.all([
-        Umkm.findAll({
-            where: {
-                profile_id: req.user.profile_id,
-            },
-        }),
-        Event.findAll(),
-    ]);
+      const [msmeProfile, eventList] = await Promise.all([
+        MsmeModel.findByProfileId(profileId),
+        EventModel.findAll()
+      ]);
 
-    if (!umkmData.length) {
-    return res.status(404).json({
-            success: false,
-            message: "Data UMKM belum terdaftar",
+      if (!msmeProfile) {
+        throw createHttpError(404, 'Data UMKM belum terdaftar');
+      }
+
+      if (!eventList.length) {
+        return sendSuccess(res, {
+          message: 'Belum ada event yang tersedia untuk direkomendasikan',
+          data: []
         });
+      }
+
+      const umkm = [
+        {
+          id: msmeProfile.id,
+          msme_name: msmeProfile.msme_name,
+          category: msmeProfile.category ?? '',
+          description: msmeProfile.description ?? ''
+        }
+      ];
+
+      const events = eventList.map((item) => ({
+        id: item.id,
+        event_name: item.event_name,
+        theme: item.theme ?? 'general',
+        description: item.description ?? ''
+      }));
+
+      let result;
+      try {
+        result = await getRecommendations({
+          umkm,
+          events,
+          top_n: 3
+        });
+      } catch (mlError) {
+        console.error(
+          'Recommendation ML service error:',
+          mlError.response?.data || mlError.message
+        );
+
+        const isUnavailable =
+          mlError.code === 'ECONNREFUSED' ||
+          mlError.code === 'ETIMEDOUT' ||
+          mlError.response?.status === 503;
+
+        throw createHttpError(
+          isUnavailable ? 503 : 500,
+          isUnavailable
+            ? 'AI recommendation service tidak tersedia'
+            : 'Gagal menghasilkan rekomendasi'
+        );
+      }
+
+      return sendSuccess(res, {
+        message: 'Rekomendasi event berhasil dibuat',
+        data: result
+      });
+    } catch (err) {
+      next(err);
     }
-
-    const umkm = umkmData.map((item) => ({
-      id: item.id,
-      msme_name: item.nama_umkm,
-      category: item.kategori,
-      description: item.deskripsi ?? "",
-    }));
-
-    const events = eventData.map((item) => ({
-      id: item.id,
-      event_name: item.nama_event,
-      theme: item.tema ?? "",
-      description: item.deskripsi ?? "",
-    }));
-
-    const result = await getRecommendations({
-      umkm,
-      events,
-      top_n: 3,
-    });
-
-    return res.status(200).json({
-      success: true,
-      message: "Rekomendasi berhasil dibuat",
-      data: result,
-    });
-
-  } catch (error) {
-    console.error(
-      "Recommendation error:",
-      error.response?.data || error.message
-    );
-
-    return res.status(500).json({
-      success: false,
-      message: "Gagal menghasilkan rekomendasi",
-    });
   }
 };

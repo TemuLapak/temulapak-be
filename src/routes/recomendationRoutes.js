@@ -1,4 +1,3 @@
-
 import { Router } from 'express';
 import { RecommendationController } from '../controllers/recomendationController.js';
 import { authMiddleware } from '../middlewares/authMiddleware.js';
@@ -28,10 +27,11 @@ const router = Router();
  *       503:
  *         description: AI recommendation service tidak tersedia
  */
-router.get('/', 
-    authMiddleware,
-    roleMiddleware(ROLES.MSME),
-    RecommendationController.index
+router.get(
+  '/',
+  authMiddleware,
+  roleMiddleware(ROLES.MSME),
+  RecommendationController.index
 );
 
 export default router;
