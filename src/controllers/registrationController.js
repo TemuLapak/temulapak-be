@@ -24,8 +24,16 @@ export const RegistrationController = {
 
   async byMsme(req, res, next) {
     try {
-      const { msmeId } = req.params;
-      const registrations = await RegistrationModel.findByMsmeId(msmeId);
+      const resolvedMsmeId = await RegistrationService.resolveMsmeId({
+        msmeId: req.params?.msmeId,
+        actor: req.user
+      });
+
+      if (!resolvedMsmeId) {
+        throw createHttpError(404, 'Data profil UMKM tidak ditemukan');
+      }
+
+      const registrations = await RegistrationModel.findByMsmeId(resolvedMsmeId);
 
       return sendSuccess(res, {
         message: 'Daftar registrasi UMKM berhasil diambil',
@@ -53,11 +61,53 @@ export const RegistrationController = {
 
   async store(req, res, next) {
     try {
-      const { msme_id, event_id } = req.body;
+      const body = req.body ?? {};
+      const eventId = body.event_id ?? body.eventId;
+
+      if (!eventId) {
+        throw createHttpError(400, 'event_id wajib diisi');
+      }
+
+      const msmeId = await RegistrationService.resolveMsmeId({
+        msmeId: body.msme_id ?? body.msmeId,
+        actor: req.user
+      });
+
+      if (!msmeId) {
+        throw createHttpError(
+          404,
+          'Data profil UMKM tidak ditemukan. Silakan lengkapi profil usaha terlebih dahulu.'
+        );
+      }
+
+      const businessName = body.business_name ?? body.businessName;
+      const category =
+        body.category ?? body.msme_category ?? body.productCategory;
+      const description = body.description ?? body.productDescription;
+      const boothCountRaw = body.booth_count ?? body.boothCount ?? 1;
+      const boothCount = Number(boothCountRaw);
+      const phone = body.phone ?? body.whatsapp ?? body.phoneNumber;
+      const agree =
+        body.agree === true ||
+        body.agree === 'true' ||
+        body.agree === 1 ||
+        body.agree === '1';
 
       const created = await RegistrationService.registerForEvent({
-        msmeId: msme_id,
-        eventId: event_id
+        msmeId,
+        msme_id: msmeId,
+        eventId,
+        event_id: eventId,
+        businessName,
+        business_name: businessName,
+        category,
+        description,
+        boothCount: Number.isNaN(boothCount) ? 1 : boothCount,
+        booth_count: Number.isNaN(boothCount) ? 1 : boothCount,
+        phone,
+        agree,
+        files: req.files ?? req.file,
+        actor: req.user
       });
 
       return sendSuccess(res, {
@@ -73,7 +123,7 @@ export const RegistrationController = {
   async updateStatus(req, res, next) {
     try {
       const { id } = req.params;
-      const { status } = req.body;
+      const { status } = req.body ?? {};
 
       if (!status) {
         throw createHttpError(400, 'status wajib diisi');

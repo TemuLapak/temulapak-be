@@ -8,17 +8,55 @@ import {
 } from '../utils/enum.js';
 import { createHttpError } from '../utils/httpError.js';
 
+async function resolveMsme({ msmeId, actor }) {
+  // 1. Jika msmeId diberikan eksplisit, coba cari berdasarkan ID UMKM
+  if (msmeId) {
+    const byId = await MsmeModel.findById(msmeId).catch(() => null);
+    if (byId) return byId;
+  }
+
+  // 2. Cari otomatis berdasarkan profile_id dari user yang sedang login (actor.id)
+  const profileId = actor?.id ?? msmeId;
+  if (!profileId) return null;
+
+  if (typeof MsmeModel.findByProfileId === 'function') {
+    const byProfile = await MsmeModel.findByProfileId(profileId).catch(() => null);
+    if (byProfile) return byProfile;
+  }
+
+  if (typeof MsmeModel.findAll === 'function') {
+    const list = await MsmeModel.findAll().catch(() => []);
+    const items = Array.isArray(list) ? list : (list?.data ?? []);
+    const matched = items.find(
+      (item) => item.profile_id === profileId || item.id === profileId
+    );
+    if (matched) return matched;
+  }
+
+  return null;
+}
+
 export const RegistrationService = {
-  async registerForEvent({ msmeId, eventId }) {
-    if (!msmeId || !eventId) {
-      throw createHttpError(400, 'msme_id dan event_id wajib diisi');
+  async resolveMsmeId({ msmeId, actor }) {
+    const msme = await resolveMsme({ msmeId, actor });
+    return msme?.id ?? null;
+  },
+
+  async registerForEvent({ msmeId, eventId, actor }) {
+    if (!eventId) {
+      throw createHttpError(400, 'event_id wajib diisi');
     }
 
-    // 1. Pastikan UMKM ada
-    const msme = await MsmeModel.findById(msmeId).catch(() => null);
+    // 1. Pastikan UMKM ada (otomatis dari actor/profile_id jika msmeId tidak diisi)
+    const msme = await resolveMsme({ msmeId, actor });
     if (!msme) {
-      throw createHttpError(404, 'Data UMKM tidak ditemukan');
+      throw createHttpError(
+        404,
+        'Data profil UMKM tidak ditemukan. Silakan lengkapi profil usaha terlebih dahulu.'
+      );
     }
+
+    const resolvedMsmeId = msme.id;
 
     // 2. Pastikan Event ada
     const event = await EventModel.findById(eventId).catch(() => null);
@@ -27,14 +65,20 @@ export const RegistrationService = {
     }
 
     // 3. Cek apakah UMKM sudah pernah mendaftar pada event ini
-    const existing = await RegistrationModel.findByMsmeAndEvent(msmeId, eventId);
+    const existing = await RegistrationModel.findByMsmeAndEvent(
+      resolvedMsmeId,
+      eventId
+    );
     if (existing) {
       throw createHttpError(409, 'UMKM sudah terdaftar pada event ini');
     }
 
     // 4. Validasi periode pendaftaran
     const now = new Date();
-    if (now < new Date(event.registration_start) || now > new Date(event.registration_end)) {
+    if (
+      now < new Date(event.registration_start) ||
+      now > new Date(event.registration_end)
+    ) {
       throw createHttpError(400, 'Pendaftaran event berada di luar periode yang dibuka');
     }
 
@@ -51,7 +95,7 @@ export const RegistrationService = {
 
     // 6. Simpan registrasi dengan status awal 'pending'
     return RegistrationModel.create({
-      msme_id: msmeId,
+      msme_id: resolvedMsmeId,
       event_id: eventId,
       status: REGISTRATION_STATUSES.PENDING
     });

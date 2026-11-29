@@ -3,6 +3,7 @@ import { RegistrationController } from '../controllers/registrationController.js
 import { RegistrationModel } from '../models/registrationModel.js';
 import { authMiddleware } from '../middlewares/authMiddleware.js';
 import { roleMiddleware, ownerOrAdminMiddleware } from '../middlewares/permissionMiddleware.js';
+import { uploadRegistrationDocuments } from '../middlewares/uploadMiddleware.js';
 import { ROLES } from '../utils/enum.js';
 
 const router = Router();
@@ -21,36 +22,25 @@ const getRegistrationOwnerId = async (req) => {
 
 /**
  * @swagger
- * /registrations/{id}:
+ * /registrations/msme/me:
  *   get:
- *     summary: Ambil detail registrasi berdasarkan ID
+ *     summary: Ambil daftar registrasi event milik UMKM yang sedang login
  *     tags: [Registrations]
  *     security:
  *       - bearerAuth: []
- *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema:
- *           type: string
- *           format: uuid
- *         description: UUID registrasi event
  *     responses:
  *       200:
- *         description: Detail registrasi berhasil diambil
+ *         description: Daftar registrasi UMKM berhasil diambil
  *       401:
  *         description: Belum terautentikasi
- *       403:
- *         description: Bukan pemilik UMKM pendaftar atau Admin
  *       404:
- *         description: Data registrasi tidak ditemukan
+ *         description: Data profil UMKM tidak ditemukan
  */
-// Detail registrasi (pemilik UMKM pendaftar, EO pemilik event, atau admin)
 router.get(
-  '/:id',
+  '/msme/me',
   authMiddleware,
-  ownerOrAdminMiddleware(getRegistrationOwnerId),
-  RegistrationController.show
+  roleMiddleware(ROLES.MSME, ROLES.ADMIN),
+  RegistrationController.byMsme
 );
 
 /**
@@ -75,7 +65,6 @@ router.get(
  *       401:
  *         description: Belum terautentikasi
  */
-// Daftar registrasi berdasarkan UMKM atau event
 router.get('/msme/:msmeId', authMiddleware, RegistrationController.byMsme);
 
 /**
@@ -117,6 +106,39 @@ router.get(
 
 /**
  * @swagger
+ * /registrations/{id}:
+ *   get:
+ *     summary: Ambil detail registrasi berdasarkan ID
+ *     tags: [Registrations]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         description: UUID registrasi event
+ *     responses:
+ *       200:
+ *         description: Detail registrasi berhasil diambil
+ *       401:
+ *         description: Belum terautentikasi
+ *       403:
+ *         description: Bukan pemilik UMKM pendaftar atau Admin
+ *       404:
+ *         description: Data registrasi tidak ditemukan
+ */
+router.get(
+  '/:id',
+  authMiddleware,
+  ownerOrAdminMiddleware(getRegistrationOwnerId),
+  RegistrationController.show
+);
+
+/**
+ * @swagger
  * /registrations:
  *   post:
  *     summary: Daftarkan UMKM ke booth event (MSME atau Admin)
@@ -130,17 +152,34 @@ router.get(
  *           schema:
  *             type: object
  *             required:
- *               - msme_id
  *               - event_id
  *             properties:
  *               msme_id:
  *                 type: string
  *                 format: uuid
+ *                 description: Opsional; otomatis diambil dari profil UMKM user yang login jika tidak diisi
  *                 example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
  *               event_id:
  *                 type: string
  *                 format: uuid
  *                 example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - event_id
+ *             properties:
+ *               msme_id:
+ *                 type: string
+ *                 format: uuid
+ *               event_id:
+ *                 type: string
+ *                 format: uuid
+ *               documents:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *                   format: binary
  *     responses:
  *       201:
  *         description: Pendaftaran event berhasil dibuat
@@ -155,11 +194,11 @@ router.get(
  *       409:
  *         description: UMKM sudah terdaftar pada event ini
  */
-// Daftar booth event (msme / admin)
 router.post(
   '/',
   authMiddleware,
   roleMiddleware(ROLES.MSME, ROLES.ADMIN),
+  uploadRegistrationDocuments,
   RegistrationController.store
 );
 
@@ -204,7 +243,6 @@ router.post(
  *       404:
  *         description: Data registrasi tidak ditemukan
  */
-// Approve / reject / update status registrasi (eo / admin)
 router.patch(
   '/:id/status',
   authMiddleware,
