@@ -1,6 +1,6 @@
 
 import { Router } from 'express';
-import { RecommendationController } from '../controllers/recommendationController.js';
+import { RecommendationController } from '../controllers/recomendationController.js';
 import { authMiddleware } from '../middlewares/authMiddleware.js';
 import { roleMiddleware } from '../middlewares/permissionMiddleware.js';
 import { ROLES } from '../utils/enum.js';
