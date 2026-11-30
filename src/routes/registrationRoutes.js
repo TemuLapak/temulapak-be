@@ -1,17 +1,11 @@
 import { Router } from 'express';
 import { RegistrationController } from '../controllers/registrationController.js';
-import { RegistrationModel } from '../models/registrationModel.js';
 import { authMiddleware } from '../middlewares/authMiddleware.js';
-import { roleMiddleware, ownerOrAdminMiddleware } from '../middlewares/permissionMiddleware.js';
+import { roleMiddleware } from '../middlewares/permissionMiddleware.js';
 import { uploadRegistrationDocuments } from '../middlewares/uploadMiddleware.js';
 import { ROLES } from '../utils/enum.js';
 
 const router = Router();
-
-const getRegistrationOwnerId = async (req) => {
-  const reg = await RegistrationModel.findById(req.params.id).catch(() => null);
-  return reg?.msme?.profile_id ?? null;
-};
 
 /**
  * @swagger
@@ -47,7 +41,7 @@ router.get(
  * @swagger
  * /registrations/msme/{msmeId}:
  *   get:
- *     summary: Ambil daftar registrasi event berdasarkan ID UMKM
+ *     summary: Ambil daftar registrasi event berdasarkan ID UMKM (Admin, UMKM itu sendiri, atau EO yang eventnya didaftari UMKM tersebut)
  *     tags: [Registrations]
  *     security:
  *       - bearerAuth: []
@@ -64,6 +58,10 @@ router.get(
  *         description: Daftar registrasi UMKM berhasil diambil
  *       401:
  *         description: Belum terautentikasi
+ *       403:
+ *         description: Tidak memiliki izin mengakses data UMKM ini
+ *       404:
+ *         description: Data UMKM tidak ditemukan
  */
 router.get('/msme/:msmeId', authMiddleware, RegistrationController.byMsme);
 
@@ -71,7 +69,7 @@ router.get('/msme/:msmeId', authMiddleware, RegistrationController.byMsme);
  * @swagger
  * /registrations/event/{eventId}:
  *   get:
- *     summary: Ambil daftar pendaftar berdasarkan ID event (EO atau Admin)
+ *     summary: Ambil daftar pendaftar berdasarkan ID event (EO pemilik event atau Admin)
  *     tags: [Registrations]
  *     security:
  *       - bearerAuth: []
@@ -95,7 +93,9 @@ router.get('/msme/:msmeId', authMiddleware, RegistrationController.byMsme);
  *       401:
  *         description: Belum terautentikasi
  *       403:
- *         description: Khusus EO atau Admin
+ *         description: Bukan EO pemilik event atau Admin
+ *       404:
+ *         description: Event tidak ditemukan
  */
 router.get(
   '/event/:eventId',
@@ -108,7 +108,7 @@ router.get(
  * @swagger
  * /registrations/{id}:
  *   get:
- *     summary: Ambil detail registrasi berdasarkan ID
+ *     summary: Ambil detail registrasi berdasarkan ID (Admin, UMKM pendaftar, atau EO pemilik event)
  *     tags: [Registrations]
  *     security:
  *       - bearerAuth: []
@@ -126,16 +126,11 @@ router.get(
  *       401:
  *         description: Belum terautentikasi
  *       403:
- *         description: Bukan pemilik UMKM pendaftar atau Admin
+ *         description: Bukan UMKM pendaftar, EO pemilik event, atau Admin
  *       404:
  *         description: Data registrasi tidak ditemukan
  */
-router.get(
-  '/:id',
-  authMiddleware,
-  ownerOrAdminMiddleware(getRegistrationOwnerId),
-  RegistrationController.show
-);
+router.get('/:id', authMiddleware, RegistrationController.show);
 
 /**
  * @swagger
@@ -163,6 +158,16 @@ router.get(
  *                 type: string
  *                 format: uuid
  *                 example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+ *               description:
+ *                 type: string
+ *                 description: Deskripsi produk yang akan dijual di event
+ *               booth_count:
+ *                 type: integer
+ *                 example: 1
+ *               phone:
+ *                 type: string
+ *                 description: Nomor WhatsApp UMKM
+ *                 example: "081234567890"
  *         multipart/form-data:
  *           schema:
  *             type: object
@@ -175,6 +180,12 @@ router.get(
  *               event_id:
  *                 type: string
  *                 format: uuid
+ *               description:
+ *                 type: string
+ *               booth_count:
+ *                 type: integer
+ *               phone:
+ *                 type: string
  *               documents:
  *                 type: array
  *                 items:
@@ -206,7 +217,7 @@ router.post(
  * @swagger
  * /registrations/{id}/status:
  *   patch:
- *     summary: Perbarui status registrasi booth event (EO atau Admin)
+ *     summary: Perbarui status registrasi booth event (EO pemilik event atau Admin)
  *     tags: [Registrations]
  *     security:
  *       - bearerAuth: []
@@ -231,6 +242,10 @@ router.post(
  *                 type: string
  *                 enum: [pending, approved, rejected, cancelled]
  *                 example: approved
+ *               rejection_reason:
+ *                 type: string
+ *                 description: Catatan untuk UMKM, wajib diisi dari sisi UI saat status rejected
+ *                 example: Dokumen usaha belum lengkap
  *     responses:
  *       200:
  *         description: Status registrasi berhasil diperbarui

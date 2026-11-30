@@ -6,12 +6,10 @@ import { sendSuccess } from '../utils/responHelper.js';
 export const RegistrationController = {
   async show(req, res, next) {
     try {
-      const { id } = req.params;
-      const registration = await RegistrationModel.findById(id).catch(() => null);
-
-      if (!registration) {
-        throw createHttpError(404, 'Data registrasi tidak ditemukan');
-      }
+      const registration = await RegistrationService.getDetail({
+        registrationId: req.params.id,
+        actor: req.user
+      });
 
       return sendSuccess(res, {
         message: 'Detail registrasi berhasil diambil',
@@ -48,7 +46,12 @@ export const RegistrationController = {
     try {
       const { eventId } = req.params;
       const { status } = req.query;
-      const registrations = await RegistrationModel.findByEventId(eventId, { status });
+
+      const registrations = await RegistrationService.listByEvent({
+        eventId,
+        status,
+        actor: req.user
+      });
 
       return sendSuccess(res, {
         message: 'Daftar pendaftar event berhasil diambil',
@@ -80,32 +83,16 @@ export const RegistrationController = {
         );
       }
 
-      const businessName = body.business_name ?? body.businessName;
-      const category =
-        body.category ?? body.msme_category ?? body.productCategory;
       const description = body.description ?? body.productDescription;
-      const boothCountRaw = body.booth_count ?? body.boothCount ?? 1;
-      const boothCount = Number(boothCountRaw);
+      const boothCount = Number(body.booth_count ?? body.boothCount ?? 1);
       const phone = body.phone ?? body.whatsapp ?? body.phoneNumber;
-      const agree =
-        body.agree === true ||
-        body.agree === 'true' ||
-        body.agree === 1 ||
-        body.agree === '1';
 
       const created = await RegistrationService.registerForEvent({
         msmeId,
-        msme_id: msmeId,
         eventId,
-        event_id: eventId,
-        businessName,
-        business_name: businessName,
-        category,
         description,
         boothCount: Number.isNaN(boothCount) ? 1 : boothCount,
-        booth_count: Number.isNaN(boothCount) ? 1 : boothCount,
         phone,
-        agree,
         files: req.files ?? req.file,
         actor: req.user
       });
@@ -123,7 +110,7 @@ export const RegistrationController = {
   async updateStatus(req, res, next) {
     try {
       const { id } = req.params;
-      const { status } = req.body ?? {};
+      const { status, rejection_reason, rejectionReason } = req.body ?? {};
 
       if (!status) {
         throw createHttpError(400, 'status wajib diisi');
@@ -132,6 +119,7 @@ export const RegistrationController = {
       const updated = await RegistrationService.updateStatus({
         registrationId: id,
         status,
+        rejectionReason: rejection_reason ?? rejectionReason,
         actor: req.user
       });
 

@@ -8,6 +8,7 @@ import {
 } from '../utils/enum.js';
 import { createHttpError } from '../utils/httpError.js';
 
+
 async function resolveMsme({ msmeId, actor }) {
   // 1. Jika msmeId diberikan eksplisit, coba cari berdasarkan ID UMKM
   if (msmeId) {
@@ -138,5 +139,25 @@ export const RegistrationService = {
     }
 
     return RegistrationModel.updateStatus(registrationId, status);
-  }
+  },
+  async getDetail({ registrationId, actor }) {
+    const registration = await RegistrationModel.findById(registrationId).catch(() => null);
+    if (!registration) {
+      throw createHttpError(404, 'Data registrasi tidak ditemukan');
+    }
+
+    const isAdmin = actor?.role === ROLES.ADMIN;
+    const isOwnerMsme = registration.msme?.profile_id === actor?.id;
+    const isEventOwner =
+      actor?.role === ROLES.EO && registration.event?.profile_id === actor?.id;
+
+    if (!isAdmin && !isOwnerMsme && !isEventOwner) {
+      throw createHttpError(
+        403,
+        'Anda tidak memiliki izin untuk mengakses atau mengubah data ini'
+      );
+    }
+
+    return registration;
+  },
 };
