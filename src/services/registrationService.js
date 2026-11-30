@@ -8,7 +8,6 @@ import {
 } from '../utils/enum.js';
 import { createHttpError } from '../utils/httpError.js';
 
-
 async function resolveMsme({ msmeId, actor }) {
   // 1. Jika msmeId diberikan eksplisit, coba cari berdasarkan ID UMKM
   if (msmeId) {
@@ -43,12 +42,59 @@ export const RegistrationService = {
     return msme?.id ?? null;
   },
 
-  async registerForEvent({ msmeId, eventId, actor }) {
+  // Detail registrasi: Admin, UMKM pendaftar, atau EO pemilik event
+  async getDetail({ registrationId, actor }) {
+    const registration = await RegistrationModel.findById(registrationId).catch(() => null);
+    if (!registration) {
+      throw createHttpError(404, 'Data registrasi tidak ditemukan');
+    }
+
+    const isAdmin = actor?.role === ROLES.ADMIN;
+    const isOwnerMsme = registration.msme?.profile_id === actor?.id;
+    const isEventOwner =
+      actor?.role === ROLES.EO && registration.event?.profile_id === actor?.id;
+
+    if (!isAdmin && !isOwnerMsme && !isEventOwner) {
+      throw createHttpError(
+        403,
+        'Anda tidak memiliki izin untuk mengakses atau mengubah data ini'
+      );
+    }
+
+    return registration;
+  },
+
+  // Daftar pendaftar per event: Admin atau EO pemilik event
+  async listByEvent({ eventId, status, actor }) {
+    const event = await EventModel.findById(eventId).catch(() => null);
+    if (!event) {
+      throw createHttpError(404, 'Event tidak ditemukan');
+    }
+
+    if (actor?.role === ROLES.EO && event.profile_id !== actor.id) {
+      throw createHttpError(
+        403,
+        'Anda hanya dapat melihat pendaftar pada event milik Anda'
+      );
+    }
+
+    return RegistrationModel.findByEventId(eventId, { status });
+  },
+
+  async registerForEvent({
+    msmeId,
+    eventId,
+    description,
+    boothCount,
+    phone,
+    files,
+    actor
+  }) {
     if (!eventId) {
       throw createHttpError(400, 'event_id wajib diisi');
     }
 
-    // 1. Pastikan UMKM ada (otomatis dari actor/profile_id jika msmeId tidak diisi)
+    // 1. Pastikan UMKM ada
     const msme = await resolveMsme({ msmeId, actor });
     if (!msme) {
       throw createHttpError(
@@ -98,11 +144,15 @@ export const RegistrationService = {
     return RegistrationModel.create({
       msme_id: resolvedMsmeId,
       event_id: eventId,
+      description: description ?? null,
+      booth_count: boothCount ?? 1,
+      phone: phone ?? null,
+      // documents: olah dari `files` sesuai uploadMiddleware kamu
       status: REGISTRATION_STATUSES.PENDING
     });
   },
 
-  async updateStatus({ registrationId, status, actor }) {
+  async updateStatus({ registrationId, status, rejectionReason, actor }) {
     if (!REGISTRATION_STATUS_VALUES.includes(status)) {
       throw createHttpError(
         400,
@@ -117,7 +167,10 @@ export const RegistrationService = {
 
     // Jika diubah oleh EO, pastikan EO tersebut pemilik event
     if (actor?.role === ROLES.EO && registration.event?.profile_id !== actor.id) {
-      throw createHttpError(403, 'Anda hanya dapat mengubah status pendaftar pada event milik Anda');
+      throw createHttpError(
+        403,
+        'Anda hanya dapat mengubah status pendaftar pada event milik Anda'
+      );
     }
 
     // Jika disetujui (approved), cek lagi agar kuota tidak melewati booth_quota
@@ -138,26 +191,6 @@ export const RegistrationService = {
       }
     }
 
-    return RegistrationModel.updateStatus(registrationId, status);
-  },
-  async getDetail({ registrationId, actor }) {
-    const registration = await RegistrationModel.findById(registrationId).catch(() => null);
-    if (!registration) {
-      throw createHttpError(404, 'Data registrasi tidak ditemukan');
-    }
-
-    const isAdmin = actor?.role === ROLES.ADMIN;
-    const isOwnerMsme = registration.msme?.profile_id === actor?.id;
-    const isEventOwner =
-      actor?.role === ROLES.EO && registration.event?.profile_id === actor?.id;
-
-    if (!isAdmin && !isOwnerMsme && !isEventOwner) {
-      throw createHttpError(
-        403,
-        'Anda tidak memiliki izin untuk mengakses atau mengubah data ini'
-      );
-    }
-
-    return registration;
-  },
+    return RegistrationModel.updateStatus(registrationId, status, rejectionReason);
+  }
 };
